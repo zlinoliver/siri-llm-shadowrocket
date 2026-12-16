@@ -1,21 +1,11 @@
-// Shadowrocket 自检与最小验证脚本（不含任何密钥或私密地址）
-// 1. Safari 访问 https://oauth2-open.qianwen.com/siri-llm/debug 查看完整自检报告
-// 2. Siri 请求 prod-yabuli.qianwen.com/v1/sessions/.../responses 直接返回千问 SSE 测试文本
+// Shadowrocket POST 回包绕过方案 3 合 1 自检脚本（v3，不含任何密钥或私密地址）
+// Safari 访问 https://oauth2-open.qianwen.com/siri-llm/debug 一次性验证方案 A / B / C
 
 let finished = false;
 function finish(obj) {
   if (finished) return;
   finished = true;
   $done(obj);
-}
-
-function getHeader(headers, name) {
-  if (!headers || typeof headers !== "object") return "";
-  const target = name.toLowerCase();
-  for (const k of Object.keys(headers)) {
-    if (k.toLowerCase() === target) return String(headers[k]);
-  }
-  return "";
 }
 
 function buildQianwenSSE(text, summary) {
@@ -127,71 +117,19 @@ function extractQuestion(rawBody) {
         else if (Array.isArray(c)) c.forEach((p) => p && p.text && texts.push(p.text));
       }
     }
-    return texts.join("\n").trim() || "（未提取到提问文本）";
+    return texts.join("\n").trim() || "测试提问";
   } catch (e) {
-    return "（解析失败：" + String(e) + "）";
+    return "解析失败：" + String(e);
   }
-}
-
-function replyJson(status, obj) {
-  finish({
-    response: {
-      status,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
-      body: JSON.stringify(obj),
-    },
-  });
-}
-
-function replySSE(text, summary) {
-  // 不带 Connection: close，避免 HTTP/2 客户端报 PROTOCOL_ERROR
-  finish({
-    response: {
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-      },
-      body: buildQianwenSSE(text, summary),
-    },
-  });
 }
 
 function renderDebugPage() {
-  let storeOk = false;
-  let storeVal = "";
-  try {
-    if (typeof $persistentStore !== "undefined") {
-      const w = $persistentStore.write("ok_test", "SiriLLMDebugKey");
-      storeVal = String($persistentStore.read("SiriLLMDebugKey"));
-      storeOk = Boolean(w) && storeVal === "ok_test";
-    }
-  } catch (e) {
-    storeVal = "ERR:" + String(e);
-  }
-
-  const envInfo = {
-    version: "debug-v2",
-    hasRocket: typeof $rocket !== "undefined",
-    hasHttpClient: typeof $httpClient !== "undefined",
-    hasNotification: typeof $notification !== "undefined",
-    hasPersistentStore: typeof $persistentStore !== "undefined",
-    storeOk,
-    storeVal,
-    argumentType: typeof $argument,
-    argumentVal: typeof $argument !== "undefined" ? String($argument) : "",
-    requestMethod: $request && $request.method,
-  };
-
   const html = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SiriLLM Shadowrocket 自检</title>
+<title>SiriLLM 绕过方案自检 v3</title>
 <style>
   body { font-family: -apple-system, monospace; padding: 16px; background: #111; color: #eee; font-size: 13px; }
   h2 { margin: 0 0 12px; font-size: 16px; }
@@ -200,72 +138,86 @@ function renderDebugPage() {
 </style>
 </head>
 <body>
-  <h2>SiriLLM Shadowrocket 自检</h2>
+  <h2>Shadowrocket POST 绕过方案自检 v3</h2>
   <button id="copyBtn">复制全部结果</button>
-  <pre id="out">正在运行 4 项检测...</pre>
+  <pre id="out">正在测试方案 A / B / C...</pre>
   <script>
     const out = document.getElementById("out");
-    const envInfo = ${JSON.stringify(envInfo)};
-    const report = { test1_env: envInfo };
-
-    function render() {
-      out.textContent = JSON.stringify(report, null, 2);
-    }
+    const report = { version: "v3" };
+    const render = () => { out.textContent = JSON.stringify(report, null, 2); };
 
     document.getElementById("copyBtn").onclick = async () => {
       try {
         await navigator.clipboard.writeText(out.textContent);
         document.getElementById("copyBtn").textContent = "已复制";
       } catch (e) {
-        alert("复制失败，请长按下方文本全选复制");
+        alert("请长按下方文本全选复制");
       }
     };
 
     async function run() {
       render();
-      // Test 2: POST + JSON 本地回包（复现面板 /siri-llm/api/state）
+      // 方案 A: http-request POST 显式 Content-Length + 置空外层 body
       try {
-        const r = await fetch("/siri-llm/debug-post", {
-          method: "POST",
-          cache: "no-store",
-          headers: { "Content-Type": "application/json", "X-Siri-Token": "test-token-123" },
-          body: JSON.stringify({ ping: "hello" })
-        });
-        const text = await r.text();
-        report.test2_post_json = { status: r.status, contentType: r.headers.get("content-type"), body: text.slice(0, 500) };
-      } catch (e) {
-        report.test2_post_json = { fetchError: String(e) };
-      }
-      render();
-
-      // Test 3: POST + SSE 本地回包（复现 Siri 主链路）
-      try {
-        const r = await fetch("/siri-llm/debug-sse", {
+        const r = await fetch("/siri-llm/test-a", {
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ input: [{ type: "message", message: { role: "user", content: "测试提问" } }] })
+          body: JSON.stringify({ ping: "A" })
         });
         const text = await r.text();
-        report.test3_post_sse = {
+        report.planA_contentLength = {
+          status: r.status,
+          ok: text.includes("workaround-A"),
+          body: text.slice(0, 200)
+        };
+      } catch (e) {
+        report.planA_contentLength = { fetchError: String(e) };
+      }
+      render();
+
+      // 方案 B: http-request POST 返回 303 See Other -> GET /siri-llm/deliver 返回 SSE
+      try {
+        const r = await fetch("/siri-llm/test-b", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: [{ type: "message", message: { role: "user", content: "方案B测试" } }] })
+        });
+        const text = await r.text();
+        report.planB_303_to_GET = {
+          status: r.status,
+          finalUrl: r.url,
+          contentType: r.headers.get("content-type"),
+          length: text.length,
+          startsWithEvent: text.startsWith("event: session.created"),
+          endsWithDone: text.includes("session.response.done"),
+          containsAnswer: text.includes("方案B测试")
+        };
+      } catch (e) {
+        report.planB_303_to_GET = { fetchError: String(e) };
+      }
+      render();
+
+      // 方案 C: http-request 存 SSE + 放行 -> http-response 替换 status/headers/body 为 SSE
+      try {
+        const r = await fetch("/siri-llm/test-c", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: [{ type: "message", message: { role: "user", content: "方案C测试" } }] })
+        });
+        const text = await r.text();
+        report.planC_httpResponse = {
           status: r.status,
           contentType: r.headers.get("content-type"),
           length: text.length,
           startsWithEvent: text.startsWith("event: session.created"),
-          endsWithDone: text.includes("session.response.done")
+          endsWithDone: text.includes("session.response.done"),
+          containsAnswer: text.includes("方案C测试")
         };
       } catch (e) {
-        report.test3_post_sse = { fetchError: String(e) };
-      }
-      render();
-
-      // Test 4: $httpClient.post 回调结构检测（发往 OpenAI 无 Key，预期返回 401 JSON）
-      try {
-        const r = await fetch("/siri-llm/debug-http", { method: "GET", cache: "no-store" });
-        const text = await r.text();
-        report.test4_httpClient = { status: r.status, body: text.slice(0, 600) };
-      } catch (e) {
-        report.test4_httpClient = { fetchError: String(e) };
+        report.planC_httpResponse = { fetchError: String(e) };
       }
       render();
     }
@@ -286,76 +238,95 @@ function renderDebugPage() {
   });
 }
 
-function handleDebugHttp() {
-  const start = Date.now();
-  const timer = setTimeout(() => {
-    replyJson(200, { ok: false, stage: "js_timeout_15s", elapsedMs: Date.now() - start });
-  }, 15000);
-
-  try {
-    $httpClient.post(
-      {
-        url: "https://api.openai.com/v1/chat/completions",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer test-invalid-key",
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [{ role: "user", content: "hi" }],
-        }),
-        timeout: 12,
-      },
-      function (error, response, data) {
-        clearTimeout(timer);
-        try {
-          replyJson(200, {
-            ok: true,
-            elapsedMs: Date.now() - start,
-            error: error ? String(error) : null,
-            errorType: typeof error,
-            responseType: typeof response,
-            responseKeys: response && typeof response === "object" ? Object.keys(response) : null,
-            status: response ? response.status : undefined,
-            statusCode: response ? response.statusCode : undefined,
-            dataType: typeof data,
-            dataPreview: String(data || "").slice(0, 250),
-          });
-        } catch (e) {
-          replyJson(200, { ok: false, stage: "callback_catch", err: String(e) });
-        }
-      }
-    );
-  } catch (e) {
-    clearTimeout(timer);
-    replyJson(200, { ok: false, stage: "invoke_catch", err: String(e) });
-  }
-}
-
 try {
+  const isResponsePhase = typeof $response !== "undefined";
   const url = ($request && $request.url) || "";
-  if (url.includes("/siri-llm/debug-post")) {
-    replyJson(200, {
-      ok: true,
-      method: $request && $request.method,
-      hasBody: Boolean($request && $request.body),
-      body: $request && $request.body ? String($request.body).slice(0, 200) : "",
-      headerKeys: $request && $request.headers ? Object.keys($request.headers) : [],
-      xSiriToken: getHeader($request && $request.headers, "x-siri-token"),
-      secFetchSite: getHeader($request && $request.headers, "sec-fetch-site"),
+
+  if (isResponsePhase) {
+    // 方案 C 的 http-response 阶段：把响应替换成千问 SSE
+    const sseBody = $persistentStore.read("SiriLLM_PlanC_SSE") || "";
+    finish({
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+      body: sseBody || buildQianwenSSE("PlanC 未读到缓存", "异常"),
     });
-  } else if (url.includes("/siri-llm/debug-sse")) {
+  } else if (url.includes("/siri-llm/test-a")) {
+    // 方案 A
+    const bodyStr = JSON.stringify({ ok: true, mode: "workaround-A" });
+    finish({
+      body: "",
+      response: {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Length": String(bodyStr.length),
+          "Cache-Control": "no-store",
+        },
+        body: bodyStr,
+      },
+    });
+  } else if (url.includes("/siri-llm/test-b")) {
+    // 方案 B（POST 阶段）：存 SSE，返回 303 See Other 转 GET
     const q = extractQuestion($request && $request.body);
-    replySSE("SSE 自检成功：" + q, "自检");
-  } else if (url.includes("/siri-llm/debug-http")) {
-    handleDebugHttp();
+    const sseBody = buildQianwenSSE("方案B 303转GET 成功：" + q, "方案B");
+    $persistentStore.write(sseBody, "SiriLLM_PlanB_SSE");
+    finish({
+      response: {
+        status: 303,
+        headers: {
+          "Location": "https://oauth2-open.qianwen.com/siri-llm/deliver",
+          "Cache-Control": "no-store",
+        },
+        body: "",
+      },
+    });
+  } else if (url.includes("/siri-llm/deliver") || url.includes("/v1/sessions/siri-llm-deliver")) {
+    // 方案 B（GET 阶段）：吐出 SSE
+    const key = url.includes("prod-yabuli") ? "SiriLLM_Siri_SSE" : "SiriLLM_PlanB_SSE";
+    const sseBody = $persistentStore.read(key) || buildQianwenSSE("未读到缓存 SSE", "异常");
+    finish({
+      response: {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+        body: sseBody,
+      },
+    });
+  } else if (url.includes("/siri-llm/test-c")) {
+    // 方案 C（http-request 阶段）：存 SSE 后放行给服务器，再由 http-response 替换
+    const q = extractQuestion($request && $request.body);
+    const sseBody = buildQianwenSSE("方案C http-response 成功：" + q, "方案C");
+    $persistentStore.write(sseBody, "SiriLLM_PlanC_SSE");
+    finish({});
   } else if (url.includes("/siri-llm/debug")) {
     renderDebugPage();
   } else {
-    // Siri 主接口 prod-yabuli.qianwen.com/v1/sessions/.../responses
+    // Siri 主接口：先用同域 303 转 GET 试一次
     const q = extractQuestion($request && $request.body);
-    replySSE("Shadowrocket 本地 SSE 回包成功！你问的是：" + q, "链路测试");
+    const sseBody = buildQianwenSSE("Siri 303转GET 回包成功！你问的是：" + q, "链路测试");
+    $persistentStore.write(sseBody, "SiriLLM_Siri_SSE");
+    finish({
+      response: {
+        status: 303,
+        headers: {
+          "Location": "https://prod-yabuli.qianwen.com/v1/sessions/siri-llm-deliver",
+          "Cache-Control": "no-store",
+        },
+        body: "",
+      },
+    });
   }
 } catch (e) {
-  replyJson(500, { ok: false, topLevelError: String(e) });
+  finish({
+    response: {
+      status: 500,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: "TopError: " + String(e),
+    },
+  });
 }
