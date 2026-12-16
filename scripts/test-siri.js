@@ -1,9 +1,6 @@
-// Shadowrocket 最小验证脚本（不含任何密钥或私密地址）
-// 第 1 步：DRY_RUN = true，仅验证 Shadowrocket http-request 拦截 POST 并返回千问 SSE 的链路
-// 第 2 步：确认第 1 步 Siri 能出字后，再测真实模型 API（通过模块 argument 传入，不写死在脚本里）
-
-const DRY_RUN = true;
-const TIMEOUT_SEC = 30;
+// Shadowrocket 自检与最小验证脚本（不含任何密钥或私密地址）
+// 1. Safari 访问 https://oauth2-open.qianwen.com/siri-llm/debug 查看完整自检报告
+// 2. Siri 请求 prod-yabuli.qianwen.com/v1/sessions/.../responses 直接返回千问 SSE 测试文本
 
 let finished = false;
 function finish(obj) {
@@ -12,24 +9,13 @@ function finish(obj) {
   $done(obj);
 }
 
-function parseArgument(raw) {
-  const result = {};
-  if (!raw) return result;
-  if (typeof raw === "object") return raw;
-  const str = String(raw);
-  const re = /(?:^|&)([A-Za-z_][A-Za-z0-9_]*)="([\s\S]*?)"(?=&[A-Za-z_][A-Za-z0-9_]*="|$)/g;
-  for (const m of str.matchAll(re)) {
-    result[m[1]] = m[2].trim();
+function getHeader(headers, name) {
+  if (!headers || typeof headers !== "object") return "";
+  const target = name.toLowerCase();
+  for (const k of Object.keys(headers)) {
+    if (k.toLowerCase() === target) return String(headers[k]);
   }
-  if (Object.keys(result).length === 0) {
-    for (const part of str.split("&")) {
-      const idx = part.indexOf("=");
-      if (idx > 0) {
-        result[part.slice(0, idx).trim()] = part.slice(idx + 1).trim().replace(/^"|"$/g, "");
-      }
-    }
-  }
-  return result;
+  return "";
 }
 
 function buildQianwenSSE(text, summary) {
@@ -129,20 +115,6 @@ function buildQianwenSSE(text, summary) {
   );
 }
 
-function replyToSiri(text, summary) {
-  finish({
-    response: {
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-        "Connection": "close",
-      },
-      body: buildQianwenSSE(text, summary),
-    },
-  });
-}
-
 function extractQuestion(rawBody) {
   try {
     const obj = typeof rawBody === "string" ? JSON.parse(rawBody) : rawBody;
@@ -157,82 +129,233 @@ function extractQuestion(rawBody) {
     }
     return texts.join("\n").trim() || "（未提取到提问文本）";
   } catch (e) {
-    return "（解析请求体失败：" + String(e) + "）";
+    return "（解析失败：" + String(e) + "）";
+  }
+}
+
+function replyJson(status, obj) {
+  finish({
+    response: {
+      status,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+      body: JSON.stringify(obj),
+    },
+  });
+}
+
+function replySSE(text, summary) {
+  // 不带 Connection: close，避免 HTTP/2 客户端报 PROTOCOL_ERROR
+  finish({
+    response: {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+      body: buildQianwenSSE(text, summary),
+    },
+  });
+}
+
+function renderDebugPage() {
+  let storeOk = false;
+  let storeVal = "";
+  try {
+    if (typeof $persistentStore !== "undefined") {
+      const w = $persistentStore.write("ok_test", "SiriLLMDebugKey");
+      storeVal = String($persistentStore.read("SiriLLMDebugKey"));
+      storeOk = Boolean(w) && storeVal === "ok_test";
+    }
+  } catch (e) {
+    storeVal = "ERR:" + String(e);
+  }
+
+  const envInfo = {
+    version: "debug-v2",
+    hasRocket: typeof $rocket !== "undefined",
+    hasHttpClient: typeof $httpClient !== "undefined",
+    hasNotification: typeof $notification !== "undefined",
+    hasPersistentStore: typeof $persistentStore !== "undefined",
+    storeOk,
+    storeVal,
+    argumentType: typeof $argument,
+    argumentVal: typeof $argument !== "undefined" ? String($argument) : "",
+    requestMethod: $request && $request.method,
+  };
+
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiriLLM Shadowrocket 自检</title>
+<style>
+  body { font-family: -apple-system, monospace; padding: 16px; background: #111; color: #eee; font-size: 13px; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  button { padding: 10px 14px; font-size: 14px; border-radius: 8px; border: none; background: #0a84ff; color: #fff; margin-bottom: 12px; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #1c1c1e; padding: 12px; border-radius: 8px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h2>SiriLLM Shadowrocket 自检</h2>
+  <button id="copyBtn">复制全部结果</button>
+  <pre id="out">正在运行 4 项检测...</pre>
+  <script>
+    const out = document.getElementById("out");
+    const envInfo = ${JSON.stringify(envInfo)};
+    const report = { test1_env: envInfo };
+
+    function render() {
+      out.textContent = JSON.stringify(report, null, 2);
+    }
+
+    document.getElementById("copyBtn").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(out.textContent);
+        document.getElementById("copyBtn").textContent = "已复制";
+      } catch (e) {
+        alert("复制失败，请长按下方文本全选复制");
+      }
+    };
+
+    async function run() {
+      render();
+      // Test 2: POST + JSON 本地回包（复现面板 /siri-llm/api/state）
+      try {
+        const r = await fetch("/siri-llm/debug-post", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json", "X-Siri-Token": "test-token-123" },
+          body: JSON.stringify({ ping: "hello" })
+        });
+        const text = await r.text();
+        report.test2_post_json = { status: r.status, contentType: r.headers.get("content-type"), body: text.slice(0, 500) };
+      } catch (e) {
+        report.test2_post_json = { fetchError: String(e) };
+      }
+      render();
+
+      // Test 3: POST + SSE 本地回包（复现 Siri 主链路）
+      try {
+        const r = await fetch("/siri-llm/debug-sse", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: [{ type: "message", message: { role: "user", content: "测试提问" } }] })
+        });
+        const text = await r.text();
+        report.test3_post_sse = {
+          status: r.status,
+          contentType: r.headers.get("content-type"),
+          length: text.length,
+          startsWithEvent: text.startsWith("event: session.created"),
+          endsWithDone: text.includes("session.response.done")
+        };
+      } catch (e) {
+        report.test3_post_sse = { fetchError: String(e) };
+      }
+      render();
+
+      // Test 4: $httpClient.post 回调结构检测（发往 OpenAI 无 Key，预期返回 401 JSON）
+      try {
+        const r = await fetch("/siri-llm/debug-http", { method: "GET", cache: "no-store" });
+        const text = await r.text();
+        report.test4_httpClient = { status: r.status, body: text.slice(0, 600) };
+      } catch (e) {
+        report.test4_httpClient = { fetchError: String(e) };
+      }
+      render();
+    }
+    run();
+  </script>
+</body>
+</html>`;
+
+  finish({
+    response: {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+      body: html,
+    },
+  });
+}
+
+function handleDebugHttp() {
+  const start = Date.now();
+  const timer = setTimeout(() => {
+    replyJson(200, { ok: false, stage: "js_timeout_15s", elapsedMs: Date.now() - start });
+  }, 15000);
+
+  try {
+    $httpClient.post(
+      {
+        url: "https://api.openai.com/v1/chat/completions",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer test-invalid-key",
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: "hi" }],
+        }),
+        timeout: 12,
+      },
+      function (error, response, data) {
+        clearTimeout(timer);
+        try {
+          replyJson(200, {
+            ok: true,
+            elapsedMs: Date.now() - start,
+            error: error ? String(error) : null,
+            errorType: typeof error,
+            responseType: typeof response,
+            responseKeys: response && typeof response === "object" ? Object.keys(response) : null,
+            status: response ? response.status : undefined,
+            statusCode: response ? response.statusCode : undefined,
+            dataType: typeof data,
+            dataPreview: String(data || "").slice(0, 250),
+          });
+        } catch (e) {
+          replyJson(200, { ok: false, stage: "callback_catch", err: String(e) });
+        }
+      }
+    );
+  } catch (e) {
+    clearTimeout(timer);
+    replyJson(200, { ok: false, stage: "invoke_catch", err: String(e) });
   }
 }
 
 try {
-  const args = parseArgument(typeof $argument !== "undefined" ? $argument : "");
-  const question = extractQuestion(typeof $request !== "undefined" ? $request.body : "");
-  const provider = (args.Provider || "openai").toLowerCase();
-
-  if (DRY_RUN) {
-    replyToSiri(
-      "Shadowrocket 本地 SSE 回包成功！\n" +
-        "你的提问：" + question + "\n" +
-        "当前 Provider 参数：" + (args.Provider || "(空)") + "\n" +
-        "运行环境标记：" + (typeof $rocket !== "undefined" ? "$rocket 存在" : "无 $rocket"),
-      "链路测试"
-    );
+  const url = ($request && $request.url) || "";
+  if (url.includes("/siri-llm/debug-post")) {
+    replyJson(200, {
+      ok: true,
+      method: $request && $request.method,
+      hasBody: Boolean($request && $request.body),
+      body: $request && $request.body ? String($request.body).slice(0, 200) : "",
+      headerKeys: $request && $request.headers ? Object.keys($request.headers) : [],
+      xSiriToken: getHeader($request && $request.headers, "x-siri-token"),
+      secFetchSite: getHeader($request && $request.headers, "sec-fetch-site"),
+    });
+  } else if (url.includes("/siri-llm/debug-sse")) {
+    const q = extractQuestion($request && $request.body);
+    replySSE("SSE 自检成功：" + q, "自检");
+  } else if (url.includes("/siri-llm/debug-http")) {
+    handleDebugHttp();
+  } else if (url.includes("/siri-llm/debug")) {
+    renderDebugPage();
   } else {
-    const isDeepSeek = provider === "deepseek";
-    const apiUrl = isDeepSeek
-      ? "https://api.deepseek.com/v1/chat/completions"
-      : "https://api.openai.com/v1/chat/completions";
-    const apiKey = isDeepSeek ? args.DeepSeekKey || "" : args.OpenAIKey || "";
-    const model = isDeepSeek
-      ? args.DeepSeekModel || "deepseek-chat"
-      : args.OpenAIModel || "gpt-4o-mini";
-
-    if (!apiKey || apiKey === "YOUR_DEEPSEEK_KEY_HERE") {
-      replyToSiri("未在模块 argument 中读到有效 Key（Provider=" + provider + "）", "配置检查");
-    } else {
-      const timer = setTimeout(() => {
-        replyToSiri("模型请求超时（" + TIMEOUT_SEC + "s）", "超时");
-      }, TIMEOUT_SEC * 1000);
-
-      $httpClient.post(
-        {
-          url: apiUrl,
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + apiKey,
-          },
-          body: JSON.stringify({
-            model,
-            stream: false,
-            messages: [{ role: "user", content: question }],
-          }),
-          timeout: TIMEOUT_SEC,
-        },
-        function (error, response, data) {
-          clearTimeout(timer);
-          try {
-            if (error) {
-              return replyToSiri("httpClient 报错：" + String(error), "请求出错");
-            }
-            const status = response ? response.status || response.statusCode : "无response";
-            if (status < 200 || status >= 300) {
-              return replyToSiri("上游 HTTP " + status + "：" + String(data || "").slice(0, 300), "上游报错");
-            }
-            const json = JSON.parse(data);
-            const answer =
-              json &&
-              json.choices &&
-              json.choices[0] &&
-              json.choices[0].message &&
-              json.choices[0].message.content;
-            replyToSiri(answer || "未取到 content：" + String(data || "").slice(0, 300), "回答");
-          } catch (e) {
-            replyToSiri(
-              "回调解析异常：" + String(e) + " | 原始返回：" + String(data || "").slice(0, 200),
-              "解析出错"
-            );
-          }
-        }
-      );
-    }
+    // Siri 主接口 prod-yabuli.qianwen.com/v1/sessions/.../responses
+    const q = extractQuestion($request && $request.body);
+    replySSE("Shadowrocket 本地 SSE 回包成功！你问的是：" + q, "链路测试");
   }
 } catch (e) {
-  replyToSiri("顶层异常：" + String(e), "脚本异常");
+  replyJson(500, { ok: false, topLevelError: String(e) });
 }
