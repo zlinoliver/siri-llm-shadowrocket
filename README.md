@@ -1,4 +1,14 @@
-# Siri 大模型 · Shadowrocket 版
+# Siri LLM · Shadowrocket Edition
+
+Replace Qwen behind Siri on China-mainland iOS with your own LLM — **DeepSeek / Claude / GPT (OpenAI) / Gemini / Grok**, or any OpenAI-compatible relay. Writing Tools and Visual Intelligence are taken over too, each with its own toggle.
+
+How it works: on China-mainland iOS 27.3, Siri's general Q&A goes through Qwen's API. This project uses Shadowrocket's HTTPS decryption to intercept Qwen requests locally on your phone, reroute them to your own model API, and return the answer in Qwen's response format. No self-hosted server needed; your API key stays on your phone.
+
+> Shadowrocket adaptation of siri-llm by baby from [githubdulong/Script](https://github.com/githubdulong/Script/tree/master/BabyBackup/siri-llm) (Surge / Loon / Quantumult X / Stash editions upstream). This repo maintains the Shadowrocket edition. Full tutorial below in Chinese.
+
+**Quick start:** enable HTTPS decryption in Shadowrocket, trust its CA certificate, add `prod-yabuli.qianwen.com, oauth2-open.qianwen.com, yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com` to the decryption hostname list, generate a module with [`editor.html`](editor.html) (pick a provider, paste your API key — it never leaves your browser), import it into Shadowrocket, reconnect, and ask Siri something.
+
+---
 
 把国行 iOS Siri 背后的千问，换成你自己的大模型：**DeepSeek / Claude / GPT（OpenAI）/ Gemini / Grok**，也支持 OpenAI 兼容的中转服务。写作工具「撰写」与视觉智能一并接管，每一项都能单独开关。
 
