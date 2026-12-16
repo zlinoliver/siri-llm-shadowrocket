@@ -10,6 +10,8 @@ How it works: on China-mainland iOS 27.3, Siri's general Q&A goes through Qwen's
 
 ---
 
+# Siri 大模型 · Shadowrocket 版
+
 把国行 iOS Siri 背后的千问，换成你自己的大模型：**DeepSeek / Claude / GPT（OpenAI）/ Gemini / Grok**，也支持 OpenAI 兼容的中转服务。写作工具「撰写」与视觉智能一并接管，每一项都能单独开关。
 
 原理：国行 iOS 27.3 的 Siri 通用问答走千问接口，本项目用 Shadowrocket 的 HTTPS 解密在手机本地拦截千问请求，换成你自己的模型 API 再把回答伪装成千问的响应格式回给 Siri。无需自建服务器，API Key 只存在你的手机上。
