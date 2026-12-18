@@ -1,6 +1,10 @@
-# Siri 大模型 · Shadowrocket 版
+<div align="center">
+  <img src="assets/logo.png" width="110" height="110" alt="Siri 大模型 · Shadowrocket 版" />
+  <h1>Siri 大模型 · Shadowrocket 版</h1>
+  <p>把国行 iOS 27.3 Siri 背后的千问，换成你自己的大模型：<b>GPT / DeepSeek / Claude / Gemini / Grok</b> 及任意 OpenAI 兼容中转</p>
+</div>
 
-把国行 iOS 27.3 Siri 背后的千问，换成你自己的大模型：**GPT（OpenAI）/ DeepSeek / Claude / Gemini / Grok**，以及任意 OpenAI 兼容中转或自定义服务商。写作工具「撰写」与视觉智能一并接管，支持在手机本地网页面板里随时切换模型与填写 API Key，无需自建服务器。
+写作工具「撰写」与视觉智能一并接管，支持在手机本地网页面板里随时切换模型与填写 API Key，无需自建服务器。
 
 > 基于 [githubdulong/Script](https://github.com/githubdulong/Script/tree/master/BabyBackup/siri-llm)（作者 baby）做 Shadowrocket 深度适配，已内置 POST 回包兼容修复，**Siri 问答与可视化设置面板均已真机验证可用**。
 
